@@ -3,8 +3,8 @@ const { isClosed } = require('./orderStatus');
 
 /** Points each factor can add. They total 100. */
 const POINTS = Object.freeze({
-  dueDate: 35,
-  delay: 15,
+  dueDate: 30,
+  delay: 20,
   customer: 25,
   blocksOtherOrders: 15,
   quantity: 10,

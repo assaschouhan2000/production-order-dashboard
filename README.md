@@ -113,15 +113,15 @@ Putting an order on hold, cancelling it and reopening it all need a reason. The 
 
 | Factor | Points |
 |---|---|
-| Due date: closer within the next 30 days | up to 35 |
+| Due date: closer within the next 30 days | up to 30 |
 | Customer importance: Standard, Important or Key | 0, 12.5 or 25 |
-| Delay: days late, up to 14 | up to 15 |
+| Delay: days late, up to 14 | up to 20 |
 | Blocks other orders | 15 |
 | Quantity: up to 1,000 units | up to 10 |
 
-55 or more is High, 30 or more is Medium. Being late raises an order but doesn't put it first by itself: a small order for a key customer, or one holding up the next stage, can matter more. A manager can set High, Medium or Low by hand, with a reason, and can go back to automatic later.
+55 or more is High, 30 or more is Medium. The deadline and the customer count the most. An order that is already late gets extra attention, but doesn't come first by itself. Blocking other orders matters because one delay can hold up the whole process. Quantity counts the least, so a large order doesn't beat a small critical one just by being large. A manager can set High, Medium or Low by hand, with a reason, and can go back to automatic later.
 
-This is the "AI-driven" feature from the brief, done as a clear rule rather than a trained model, so a manager can see why an order is at the top. The points are my starting values. A real plant should tune them against its own past orders, and the activity log would show where managers disagreed with the score.
+This is the "AI-driven" feature from the brief, done as a clear rule rather than a trained model, so a manager can see why an order is at the top. The points are a starting point. A real plant should tune them against its own past orders, and the activity log would show where managers disagreed with the score.
 
 ## Testing strategy
 
@@ -183,7 +183,7 @@ I kept to a prototype that fits the time suggested in the brief. Next, I would a
 
 ## AI Usage Log
 
-I used **Claude** (Anthropic), in the Claude app, to write the code, tests and this README. Entry 4 has the design decisions I gave it. The sections below follow the order in which things happened, so the first ones describe parts that later changed.
+I used **Claude** (Anthropic) to write the code, tests and this README. I used **ChatGPT** (OpenAI) for technical discussion, to review the approach, and to organise my design answers and improve their English. Entries 4 and 5 have the design decisions I gave to Claude. The sections below follow the order in which things happened, so the first ones describe parts that later changed.
 
 ### 1. First version of the project
 
@@ -247,7 +247,7 @@ I found this while testing the app myself: I created two orders, started them an
 
 ### 4. My design decisions
 
-After using the first version, I decided how the system should really work. Claude asked me five questions: what makes an order urgent, whether a completed order can be reopened, what a manager needs for late orders, how to correct a wrong quantity, and what I would change first for 100,000 orders. I wrote my answers as the prompt below. The ideas and decisions are based on my own understanding as a developer. I used AI to help organise my thoughts and improve the English.
+After using the first version, I decided how the system should really work. Claude asked me five questions: what makes an order urgent, whether a completed order can be reopened, what a manager needs for late orders, how to correct a wrong quantity, and what I would change first for 100,000 orders. I wrote my answers as the prompt below. The ideas and decisions are based on my own understanding as a developer. I used ChatGPT to help organise my thoughts and improve the English.
 
 **Exact prompt**
 
@@ -316,3 +316,37 @@ It left out roles, material availability, responsible people, expected dates and
 **How I used or changed it**
 
 These decisions replaced the rules in Claude's first version: the priority no longer depends only on due date and quantity, and a completed order is no longer final.
+
+### 5. My priority points
+
+Claude had proposed these points: due date 35, customer 25, delay 15, blocking 15 and quantity 10. It asked whether I agreed.
+
+**Exact prompt**
+
+> I would prefer these weights:
+>
+> * Due date: 30 points
+> * Customer importance: 25 points
+> * Days overdue: 20 points
+> * Blocking other orders: 15 points
+> * Order quantity: 10 points
+>
+> Total: 100 points.
+>
+> My reasoning is that deadlines and customer importance should have the highest influence. However, an order that is already overdue should receive additional attention. Blocking other orders is also important because delays can affect the entire production process. Quantity matters, but it should not automatically make a large order more important than a critical small order.
+
+**Relevant output**
+
+```js
+const POINTS = Object.freeze({
+  dueDate: 30,
+  delay: 20,
+  customer: 25,
+  blocksOtherOrders: 15,
+  quantity: 10,
+});
+```
+
+**How I used or changed it**
+
+I moved 5 points from the due date to the delay, for the reasons above. Claude updated `priority.js` and the "Priority" section of this README, and ran the tests again.
