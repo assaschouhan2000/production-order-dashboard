@@ -1,0 +1,16 @@
+{
+  "name": "production-order-dashboard",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Production order dashboard for manufacturing managers (Vue 3, Express, SQLite)",
+  "workspaces": ["backend", "frontend"],
+  "engines": { "node": ">=22.13.0" },
+  "scripts": {
+    "dev": "concurrently -k -n api,web -c blue,green \"npm run dev -w backend\" \"npm run dev -w frontend\"",
+    "seed": "npm run seed -w backend",
+    "test": "npm test -w backend && npm test -w frontend",
+    "build": "npm run build -w frontend",
+    "start": "npm start -w backend"
+  },
+  "devDependencies": { "concurrently": "^9.2.0" }
+}
