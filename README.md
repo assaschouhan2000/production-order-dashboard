@@ -191,7 +191,7 @@ I kept to a prototype that fits the time suggested in the brief. Next, I would a
 
 ## AI Usage Log
 
-I used **Claude** (Anthropic) to write the code, tests and this README. I used **ChatGPT** (OpenAI) for technical discussion, to review the approach, and to organise my design answers and improve their English. Entries 5 and 6 have the design decisions I gave to Claude. The sections below follow the order in which things happened, so the first ones describe parts that later changed.
+I used **Claude** (Anthropic) to write the code, tests and this README. I later changed `orderStatus.js` myself (entry 8). I used **ChatGPT** (OpenAI) for technical discussion, to review the approach, and to organise my design answers and improve their English. Entries 5 and 6 have the design decisions I gave to Claude. The sections below follow the order in which things happened, so the first ones describe parts that later changed.
 
 ### 1. First version of the project
 
@@ -403,3 +403,7 @@ Claude said the logic made sense and pointed out five gaps in the app: manual pr
 **How I used or changed it**
 
 I had these added to the README as "Known limits", with how each could be fixed.
+
+### 8. My own change to the status rules
+
+I wrote this change to `backend/src/orders/orderStatus.js` myself, without AI. `canTransition` now returns `false` for an unknown status instead of failing, using a new `isValidStatus` function, and the lists of allowed statuses are frozen so they can't be changed by accident. Claude then ran the tests and reviewed it.
