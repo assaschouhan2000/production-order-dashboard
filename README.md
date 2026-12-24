@@ -172,6 +172,14 @@ I would keep this as one application until teams or load need a split, because s
 - Whoever creates the order knows the customer's importance and whether other orders wait for it. In a full ERP, both would come from customer and planning data.
 - The token is kept in `sessionStorage`, which is simple and ends with the tab. For production I would use an `HttpOnly` cookie with CSRF protection.
 
+## Known limits
+
+- **A manual priority doesn't expire.** An order set to Low stays Low even when it becomes late. I would give it an end date, or warn the manager.
+- **Customer importance is chosen on each order.** If everyone picks Key, it stops meaning anything. It should come from the customer's record.
+- **"Blocks other orders" is a tick box**, so it can go out of date once the waiting order is finished. Linking the actual orders would fix that.
+- **Reopening an order only changes its status.** In a full ERP, goods already added to stock would have to be reversed too.
+- **The quantity already made isn't tracked**, so a correction could go below it. That needs a "quantity made" field.
+
 ## Planned but not built
 
 I kept to a prototype that fits the time suggested in the brief. Next, I would add:
@@ -247,15 +255,30 @@ I found this while testing the app myself: I created two orders, started them an
 
 ### 4. Discussing the design with ChatGPT
 
-This is my summary of the conversation, not the exact prompts and replies.
+I didn't copy this prompt from the chat. I wrote it from memory, so the wording may differ from what I sent, and I haven't included ChatGPT's replies.
 
-**What I asked about**
+**Prompt, from memory**
 
-- **Priority:** I explained that it shouldn't depend only on the due date and quantity. I wanted to consider customer importance, how long an order has been overdue, and whether it blocks another order or production stage.
-- **Statuses:** A completed order should be reopenable after a mistake, but only with proper authorization and an activity record. I suggested On Hold and Cancelled statuses instead of deleting orders.
-- **Overdue orders:** I wanted a separate view where managers could see the delay, current status, remaining quantity and reason for the delay, and take action.
-- **Quantity corrections:** Pending and On Hold orders could be edited. Changes after production starts should need additional authorization, and completed or cancelled orders shouldn't be edited directly.
-- **Scalability:** For 100,000 orders and 50 users, I would first improve MySQL queries, indexes, pagination and concurrency handling before adding more complex infrastructure.
+<details>
+<summary>What I asked ChatGPT</summary>
+
+> I am working on an order management system. I want to discuss some of my approaches and logic with you.
+>
+> First, regarding order priority, I don't think we should calculate it only based on due date and quantity. We should also consider customer importance, how many days the order is overdue, and whether that order is blocking another order or the next production stage. Sometimes a small order can be more important than a large order, depending on the customer and business impact. I also think managers should have the option to manually change priority when required.
+>
+> For order statuses, I want to add On Hold and Cancelled. We should not delete cancelled orders because we might need their history later. Also, if someone accidentally marks an order as completed, an authorized manager should be able to reopen it, but the reason and action must be recorded in the activity log.
+>
+> For overdue orders, I think managers should have a separate view where they can see the order number, customer, due date, how many days it is overdue, current status, remaining quantity and reason for delay. They should also be able to change priority, assign responsibility, update expected completion dates and add notes.
+>
+> For quantity editing, I think managers should be able to correct mistakes while an order is Pending or On Hold. Once production starts, changing the quantity should require additional authorization because it can affect production planning and inventory. Completed and cancelled orders should not be directly editable.
+>
+> I also want every important change to be recorded, including the old value, new value, who made the change, when it happened and the reason.
+>
+> One more thing: consider if we have around 100,000 orders and 50 users using the system. My first approach would be to check MySQL performance, indexes, query optimization and pagination. I would also consider concurrent updates, transactions, caching and monitoring. I don't think we should immediately introduce microservices or complicated infrastructure without first identifying actual performance problems.
+>
+> Can you review these approaches from a senior developer's perspective? Tell me if the logic makes sense, what problems or edge cases I might be missing, and what technical improvements you would recommend. I also want to understand the reasoning behind the recommendations so I can explain my decisions during the technical interview.
+
+</details>
 
 **How I used it**
 
@@ -366,3 +389,17 @@ const POINTS = Object.freeze({
 **How I used or changed it**
 
 I moved 5 points from the due date to the delay, for the reasons above. Claude updated `priority.js` and the "Priority" section of this README, and ran the tests again.
+
+### 7. Reviewing the design
+
+**Exact prompt**
+
+I sent Claude the same text as in entry 4, which asks for a review of my approach and the edge cases I might be missing.
+
+**Relevant output**
+
+Claude said the logic made sense and pointed out five gaps in the app: manual priority that never expires, customer importance set on each order, a "blocks other orders" tick that goes out of date, stock after reopening, and quantity below what is already made.
+
+**How I used or changed it**
+
+I had these added to the README as "Known limits", with how each could be fixed.
