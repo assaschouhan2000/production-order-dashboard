@@ -4,10 +4,15 @@ A dashboard where manufacturing managers can see, create and update production o
 
 **Stack:** Vue 3, Pinia, Node.js, Express 5, SQLite
 
-- List of orders with ID, product, quantity, status and due date, plus search, status filter, sorting and pages
+- List of orders with ID, product, quantity, status and due date, plus search, filters, sorting and pages
 - Form to create an order, with a message next to each field that needs fixing
-- Buttons to move an order from Pending to In Progress to Completed
-- Optional extras: JWT sign-in and a mock AI priority score
+- Buttons to start, complete and resume an order
+- On Hold and Cancelled statuses, and reopening an order that was completed by mistake
+- Quantity corrections while production hasn't started
+- A priority based on due date, delay, customer, blocked orders and quantity, which a manager can overrule
+- An activity log for each order: who changed what, when and why
+- An overdue view showing how many days late each order is
+- JWT sign-in
 
 ## Run it locally
 
@@ -30,7 +35,7 @@ To change settings, copy `backend/.env.example` to `backend/.env`.
 
 ## How this helps SuDu AI automate 80% of routine work
 
-Every day, a production manager decides which order to run next, checks what is late, and tells everyone where each job stands. This is often done with spreadsheets, calls and memory. This dashboard keeps all of it in one place. It ranks orders by how soon they are due and how large they are, marks late ones, and catches mistakes such as a missing quantity or a date in the past before they reach the factory floor. The manager still makes the decisions, but no longer has to collect and sort the information first. Because every order and status change follows the same rules, later steps such as reordering materials or warning a customer about a delay can be automated on top of it. That is how a simple order list becomes a building block towards automating 80% of routine operations.
+Every day, a production manager decides which order to run next, checks what is late, and tells everyone where each job stands. This is often done with spreadsheets, calls and memory. This dashboard keeps all of it in one place. It ranks orders by due date, delay, customer importance and whether other work is waiting for them, shows what is late, and catches mistakes such as a missing quantity or a date in the past before they reach the factory floor. Every change is recorded with a reason, so nobody has to ask around to find out what happened. The manager still makes the decisions, and can overrule the ranking, but no longer has to collect and sort the information first. Because every order and status change follows the same rules, later steps such as reordering materials or warning a customer about a delay can be automated on top of it. That is how a simple order list becomes a building block towards automating 80% of routine operations.
 
 ## Architecture
 
@@ -47,12 +52,12 @@ Browser                          Node.js server                              Dat
 
 ```
 backend/src/
-  orders/     routes, validation, service, repository, status rules, priority score
+  orders/     routes, validation, service, repository, status rules, priority
   auth/       sign-in and token check
   db/         schema.sql, connection, seed data
   shared/     errors, error handler, date helpers
 frontend/src/
-  components/ sign-in, order form, order table, dashboard
+  components/ sign-in, order form, order table, order details, dashboard
   stores/     auth and orders (Pinia)
   api/        the only file that calls fetch
 ```
@@ -66,9 +71,10 @@ All `/api/orders` endpoints need the header `Authorization: Bearer <token>`.
 | Endpoint | Purpose |
 |---|---|
 | `POST /api/auth/login` | Returns a token for `{ username, password }` |
-| `GET /api/orders` | Lists orders. Query: `page`, `pageSize` (max 100), `status`, `search`, `sort` (`priority`, `dueDate`, `quantity`, `id`), `direction` |
-| `POST /api/orders` | Creates an order from `{ productName, quantity, dueDate }` |
-| `PATCH /api/orders/:id` | Changes the status with `{ status }` |
+| `GET /api/orders` | Lists orders. Query: `page`, `pageSize` (max 100), `status`, `overdue=true`, `search`, `sort` (`priority`, `dueDate`, `quantity`, `id`), `direction` |
+| `POST /api/orders` | Creates an order from `{ productName, quantity, dueDate }`. Optional: `customerName`, `customerImportance` (`Standard`, `Important`, `Key`), `blocksOtherOrders` |
+| `PATCH /api/orders/:id` | Makes one change: `{ status }`, `{ quantity }` or `{ priorityOverride }`, with a `reason` where one is needed. Send the `version` you last read to be told about clashes |
+| `GET /api/orders/:id/activity` | Everything that happened to an order, newest first |
 | `GET /api/health` | Health check for a host or load balancer |
 
 Errors always have the same shape:
@@ -77,7 +83,7 @@ Errors always have the same shape:
 { "error": { "code": "VALIDATION_ERROR", "message": "Some fields need attention.", "details": { "quantity": "Quantity must be a whole number of 1 or more." } } }
 ```
 
-Status codes: `400` invalid input, `401` not signed in, `404` no such order, `409` status change not allowed, `429` too many failed sign-ins.
+Status codes: `400` invalid input, `401` not signed in, `404` no such order, `409` change not allowed in this status, or someone else changed the order first, `429` too many failed sign-ins.
 
 ## Technical choices
 
@@ -85,23 +91,45 @@ Status codes: `400` invalid input, `401` not signed in, `404` no such order, `40
 |---|---|
 | **SQLite, built into Node.js** (`node:sqlite`) | There is no database or native package to install, so reviewers can run the app at once. It is still real SQL with constraints and indexes, which keeps a move to PostgreSQL small. Node may print an "experimental" warning for it, which is safe to ignore here. |
 | **Express 5** | Small and well known. Version 5 passes errors from handlers to one central error handler. |
-| **Validation without a library** | Three fields don't justify a dependency. With more forms, I would move to a schema library such as Zod. |
+| **Validation without a library** | One small form doesn't justify a dependency. With more forms, I would move to a schema library such as Zod. |
 | **Vue 3 with Pinia** | The preferred version, and its official state library. |
-| **No Vue Router or UI kit** | There is one screen. Plain CSS keeps the bundle at about 35 kB compressed. |
+| **No Vue Router or UI kit** | There is one screen. Plain CSS keeps the bundle at about 38 kB compressed. |
 | **`helmet`, `express-rate-limit`, `jsonwebtoken`** | Security code is better taken from maintained libraries than written by hand. |
 | **Jest, Supertest, Vitest, Vue Test Utils** | The usual tools for each side. Vitest reuses the Vite setup. |
 
-### Priority score
+### Order statuses
 
-The score runs from 0 to 100: 70% from how close the due date is (within 30 days) and 30% from quantity (up to 1,000 units). 70 or more is High, 40 or more is Medium. It is a clear rule rather than a trained model, so a manager can see why an order is at the top. The formula is in one file, `priority.js`, and could be replaced by a real model later.
+| From | Can go to |
+|---|---|
+| Pending | In Progress, On Hold, Cancelled |
+| In Progress | Completed, Pending, On Hold, Cancelled |
+| On Hold | In Progress, Pending, Cancelled |
+| Completed | In Progress (reopened) |
+| Cancelled | Nothing. It is kept for reporting, not deleted |
+
+Putting an order on hold, cancelling it and reopening it all need a reason. The quantity can be corrected, with a reason, only while an order is Pending or On Hold, because once production starts it affects materials and planning. An order in production has to be put on hold first.
+
+### Priority
+
+| Factor | Points |
+|---|---|
+| Due date: closer within the next 30 days | up to 35 |
+| Customer importance: Standard, Important or Key | 0, 12.5 or 25 |
+| Delay: days late, up to 14 | up to 15 |
+| Blocks other orders | 15 |
+| Quantity: up to 1,000 units | up to 10 |
+
+55 or more is High, 30 or more is Medium. Being late raises an order but doesn't put it first by itself: a small order for a key customer, or one holding up the next stage, can matter more. A manager can set High, Medium or Low by hand, with a reason, and can go back to automatic later.
+
+This is the "AI-driven" feature from the brief, done as a clear rule rather than a trained model, so a manager can see why an order is at the top. The points are my starting values. A real plant should tune them against its own past orders, and the activity log would show where managers disagreed with the score.
 
 ## Testing strategy
 
 I put most tests where a mistake would cost the most: the rules and the API.
 
-- **Unit tests** cover the priority score and the status rules, with no database or server.
-- **API tests** send real HTTP requests to the app with a fresh in-memory SQLite database each time. They cover validation, sign-in, paging, filters, status changes and error codes.
-- **Frontend tests** cover the order table, the message after a status change, a slow old search arriving after a newer one, and signing out when a session ends.
+- **Unit tests** cover the priority rule and the change rules, with no database or server.
+- **API tests** send real HTTP requests to the app with a fresh in-memory SQLite database each time. They cover validation, sign-in, paging, filters, every kind of change, the activity log and error codes.
+- **Frontend tests** cover the order table, changing an order with a reason, the message after a status change, a slow old search arriving after a newer one, and signing out when a session ends.
 
 "Today" is passed into the code, so the tests don't depend on the day they run. Next, I would add browser tests (Playwright) for the main path: sign in, create an order, complete it.
 
@@ -110,17 +138,21 @@ I put most tests where a mistake would cost the most: the rules and the API.
 **In place now**
 
 - The database does the filtering, sorting and paging, and a page is never more than 100 orders.
-- Indexes cover due date, and status with due date. With 100,000 orders in memory on a development machine, fetching a page took about 0.3 ms sorted by due date and 33 ms sorted by priority.
+- Indexes cover due date, and status with due date. With 100,000 orders in memory on a development machine, fetching a page took about 0.4 ms sorted by due date and 52 ms sorted by priority.
 - The API keeps no session in memory, so several copies can run behind a load balancer once the database is shared.
-- A status only changes if it is still what the user's request started from, so two managers can't silently overwrite each other.
+- Every order has a version number. If someone else changed the order after you opened it, your change is refused and you see the latest version, so managers can't silently overwrite each other.
+- A change and its activity entry are saved in one transaction, so the log can't miss anything.
 
-**What I would do next, in this order**
+**What I would do next**
 
-1. **Move to PostgreSQL** when more than one server is needed. Only the repository changes, though its calls become asynchronous.
-2. **Store the priority score** in an indexed column and refresh it each night and on every change. It is calculated for every row today, which is why that sort is the slower one.
-3. **Page by cursor instead of page number**, because high page numbers get slower as the table grows.
-4. **Run several API copies behind a load balancer**, and move the sign-in limit from memory to Redis so they share it.
-5. **Cache in Redis** only if measurements show repeated reads are the problem.
+I would measure first and fix the bottleneck that shows up, rather than add infrastructure because the order count went up. For 100,000 orders and 50 users, I expect this order:
+
+1. **Watch it:** log slow queries, response times and error rates.
+2. **Move to a database server** (PostgreSQL or MySQL) when more than one app server is needed. Only the repository changes, though its calls become asynchronous. Then check the real queries with `EXPLAIN` and add indexes where they help.
+3. **Store the priority score** in an indexed column and refresh it each night and on every change. It is calculated for every row today, which is why that sort is the slower one.
+4. **Page by cursor instead of page number**, because high page numbers get slower as the table grows.
+5. **Run several API copies behind a load balancer**, and move the sign-in limit from memory to Redis so they share it.
+6. **Cache dashboard totals**, then add read replicas and archive old orders, only if the measurements call for it.
 
 ### Moving to microservices
 
@@ -134,16 +166,24 @@ I would keep this as one application until teams or load need a split, because s
 
 ## Assumptions
 
-- There is one role, the manager, with one account set in the configuration. Real use needs a users table, hashed passwords and roles.
-- Orders go Pending → In Progress → Completed. In Progress can go back to Pending. Completed is final.
+- There is one role, the manager, with one account set in the configuration. So "only authorised users may reopen an order" means any signed-in manager for now.
 - Quantity is a whole number from 1 to 1,000,000.
 - A new order can be due today or later. "Today" follows the plant's time zone, which is `Asia/Kuala_Lumpur` by default.
-- The brief asks for status updates only, so other fields can't be edited after an order is created.
+- Whoever creates the order knows the customer's importance and whether other orders wait for it. In a full ERP, both would come from customer and planning data.
 - The token is kept in `sessionStorage`, which is simple and ends with the tab. For production I would use an `HttpOnly` cookie with CSRF protection.
+
+## Planned but not built
+
+I kept to a prototype that fits the time suggested in the brief. Next, I would add:
+
+- user accounts with roles, so that only some people can reopen orders or approve a quantity change after production starts
+- material availability and links to the exact orders that are waiting, both feeding the priority
+- for late orders: a responsible person or department, a new expected date, the quantity still to make, and escalation
+- notifications for serious delays only, so people don't learn to ignore them
 
 ## AI Usage Log
 
-I used **Claude** (Anthropic), in the Claude app.
+I used **Claude** (Anthropic), in the Claude app, to write the code, tests and this README. Entry 4 has the design decisions I gave it. The sections below follow the order in which things happened, so the first ones describe parts that later changed.
 
 ### 1. First version of the project
 
@@ -185,7 +225,7 @@ const QUANTITY_WEIGHT = 0.4;
 
 **How I used or changed it**
 
-I changed the weights from 60/40 to 70/30, because a late order costs the factory more. Claude then ran the tests again, which all passed, and updated the "Priority score" section of this README to match.
+I changed the weights from 60/40 to 70/30, because a late order costs the factory more. (Entry 4 later replaced this rule.) Claude then ran the tests again, which all passed, and updated the "Priority score" section of this README to match.
 
 ### 3. Completed orders seemed to disappear
 
@@ -204,3 +244,75 @@ Claude checked the database and found that my orders were saved. They had moved 
 **How I used or changed it**
 
 I found this while testing the app myself: I created two orders, started them and completed them, and then couldn't see them in the list. I accepted the new message. Claude added it to `OrderDashboard.vue` with two tests.
+
+### 4. My design decisions
+
+After using the first version, I decided how the system should really work. Claude asked me five questions: what makes an order urgent, whether a completed order can be reopened, what a manager needs for late orders, how to correct a wrong quantity, and what I would change first for 100,000 orders. I wrote my answers as the prompt below. The ideas and decisions are based on my own understanding as a developer. I used AI to help organise my thoughts and improve the English.
+
+**Exact prompt**
+
+<details>
+<summary>My five answers, in full</summary>
+
+> 1. I don't think priority should depend only on the due date or quantity. Other factors should include customer importance, production dependencies, material availability, and whether a delay could affect other orders .A late order should get attention, but it shouldn't automatically be the highest priority in every situation. For example, a small order for an important customer or an order blocking the next production stage could be more urgent than a large order with a flexible deadline. I would use a combination of due date, delay duration, customer importance, and business impact to determine priority. The system should also allow managers to manually adjust priority when necessary.
+> 2. Yes, I believe a completed order should be reopenable if someone marked it complete by mistake. However, this action should be restricted to authorized users and recorded in an activity log, including who reopened it and why.
+>
+> I would also introduce two additional statuses: Cancelled and On Hold.
+>
+> * Cancelled: When an order is no longer required. It should not be deleted because we may need its history for reporting.
+> * On Hold: When production is temporarily stopped due to missing materials, customer confirmation, payment issues, or other reasons.
+>
+> A completed order should remain completed unless an authorized user explicitly reopens it.
+>
+> 3. 3. Late Orders – What should managers see and do?
+>
+> Managers should have a dedicated overdue-orders view or dashboard.
+> For every overdue order, they should be able to see:
+>
+> * Order number and customer details.
+> * Original due date and how many days it is overdue.
+> * Current production status.
+> * Order quantity and remaining quantity.
+> * Assigned department or responsible person.
+> * Reason for the delay, if available.
+>
+> Managers should be able to change priorities, assign responsibility, update expected completion dates, add delay notes, and escalate critical orders.
+> I would also use visual indicators to highlight overdue orders, with more serious delays receiving greater attention. Notifications should be useful without creating unnecessary alerts.
+> 4. Mistakes – Can managers edit the wrong quantity?
+> Yes. Managers should be able to correct an incorrect quantity, but editing permissions should depend on the order's current status.
+> I would allow quantity changes while an order is in Pending or On Hold status. Once production has started, changes should require additional authorization because they may affect material planning, production scheduling, and inventory.
+> For completed or cancelled orders, I would prevent direct editing. If a correction is genuinely necessary, an authorized user should follow a controlled correction or reopening process.
+> Every change should be recorded in an audit log with the old value, new value, user, timestamp, and reason. This provides accountability and makes it easier to investigate mistakes.
+> 5. Growth – What would I change for 100,000 orders and 50 users?
+> My first priority would be database performance and scalability, especially around MySQL queries and indexing.
+> Based on practical experience with large MySQL tables, I would focus on the following:
+>
+> * Database indexing: Add appropriate indexes to frequently searched and filtered columns, such as order ID, status, due date, and customer ID. I would use composite indexes where query patterns justify them.
+> * Query optimization: Review slow queries using EXPLAIN and slow query logs. Avoid SELECT * and unnecessary joins, and retrieve only the data needed.
+> * Pagination: Use server-side pagination rather than loading thousands of records at once. For large datasets, I would consider cursor-based pagination instead of relying heavily on large OFFSET values.
+> * Database structure: Review relationships, constraints, and data types to ensure the schema remains efficient and consistent.
+> * Concurrency: Handle simultaneous updates safely using transactions and appropriate locking or optimistic concurrency checks to prevent users from overwriting each other's changes.
+> * Caching: Cache frequently requested dashboard summaries and other data that does not need to be refreshed on every request.
+> * Monitoring: Track query performance, database load, response times, and error rates to identify bottlenecks before they become serious problems.
+>
+> I would not immediately introduce complex infrastructure or microservices just because the order count has increased. First, I would measure the actual bottlenecks and optimize the existing architecture. If the workload eventually requires it, I would consider read replicas, background jobs, and archiving older records.
+> My overall approach: I would prioritize data accuracy, clear order tracking, controlled permissions, and database performance. A good production management system should not only work correctly today but also remain reliable as the number of orders, users, and daily operations increases.
+
+</details>
+
+Claude then asked which parts to build now, and I chose all four it listed: the new priority rule; On Hold, Cancelled and reopening; quantity corrections; and the activity log with the overdue view.
+
+**Relevant output**
+
+Claude changed the database, API, dashboard, tests and README to follow these decisions. It filled in the details I hadn't specified:
+
+- the points for each priority factor and the limits for High and Medium
+- "blocks other orders" as a simple yes or no
+- a version number on each order to detect clashes
+- one change per request, so that each activity entry has its own reason
+
+It left out roles, material availability, responsible people, expected dates and notifications, which are listed under "Planned but not built".
+
+**How I used or changed it**
+
+These decisions replaced the rules in Claude's first version: the priority no longer depends only on due date and quantity, and a completed order is no longer final.

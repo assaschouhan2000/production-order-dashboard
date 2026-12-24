@@ -9,6 +9,11 @@ export const formatDate = (date) =>
     year: 'numeric',
   });
 
+export const formatDateTime = (timestamp) =>
+  new Date(timestamp).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+
+export const formatDays = (days) => `${days} ${days === 1 ? 'day' : 'days'}`;
+
 /** Today as YYYY-MM-DD on the user's device. */
 export function todayLocal(now = new Date()) {
   const pad = (number) => String(number).padStart(2, '0');

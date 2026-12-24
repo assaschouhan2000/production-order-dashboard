@@ -7,7 +7,15 @@ import FormField from './FormField.vue';
 const emit = defineEmits(['created']);
 const store = useOrdersStore();
 
-const emptyOrder = () => ({ productName: '', quantity: '', dueDate: '' });
+const IMPORTANCE = ['Standard', 'Important', 'Key'].map((level) => ({ value: level, label: level }));
+const emptyOrder = () => ({
+  productName: '',
+  quantity: '',
+  dueDate: '',
+  customerName: '',
+  customerImportance: 'Standard',
+  blocksOtherOrders: false,
+});
 const order = reactive(emptyOrder());
 const errors = ref({});
 const message = ref('');
@@ -64,6 +72,23 @@ async function submit() {
         required
         :error="errors.dueDate"
       />
+      <FormField
+        v-model="order.customerName"
+        label="Customer (optional)"
+        maxlength="120"
+        autocomplete="off"
+        :error="errors.customerName"
+      />
+      <FormField
+        v-model="order.customerImportance"
+        label="Customer importance"
+        :options="IMPORTANCE"
+        :error="errors.customerImportance"
+      />
+      <label class="checkbox">
+        <input v-model="order.blocksOtherOrders" type="checkbox" />
+        Blocks other orders
+      </label>
       <button class="button primary" type="submit" :disabled="isSubmitting">
         {{ isSubmitting ? 'Creating…' : 'Create order' }}
       </button>

@@ -1,5 +1,5 @@
 <script setup>
-import { formatDate, formatOrderId, formatQuantity, todayLocal } from '../format';
+import { formatDate, formatDays, formatOrderId, formatQuantity } from '../format';
 
 const props = defineProps({
   orders: { type: Array, required: true },
@@ -7,7 +7,7 @@ const props = defineProps({
   direction: { type: String, required: true },
   updatingIds: { type: Set, default: () => new Set() },
 });
-defineEmits(['sort', 'change-status']);
+defineEmits(['sort', 'change-status', 'open']);
 
 const COLUMNS = [
   { label: 'Order ID', sort: 'id' },
@@ -16,20 +16,19 @@ const COLUMNS = [
   { label: 'Status' },
   { label: 'Due date', sort: 'dueDate' },
   { label: 'Priority', sort: 'priority' },
-  { label: 'Update status' },
+  { label: 'Update' },
 ];
 
-const ACTIONS = {
-  Pending: [{ label: 'Start', status: 'In Progress' }],
-  'In Progress': [
-    { label: 'Complete', status: 'Completed' },
-    { label: 'Back to pending', status: 'Pending' },
-  ],
-  Completed: [],
+/** The usual next step, which needs no reason. Everything else is in the order's own window. */
+const NEXT_STEP = {
+  Pending: { label: 'Start', status: 'In Progress' },
+  'In Progress': { label: 'Complete', status: 'Completed' },
+  'On Hold': { label: 'Resume', status: 'In Progress' },
 };
 
 const toClass = (text) => text.toLowerCase().replace(' ', '-');
-const isOverdue = (order) => order.status !== 'Completed' && order.dueDate < todayLocal();
+const isClosed = (order) => !order.allowed.priority;
+const describe = (order) => `${formatOrderId(order.id)}, ${order.productName}`;
 
 function ariaSort(column) {
   if (!column.sort) return undefined;
@@ -63,7 +62,20 @@ function ariaSort(column) {
     <tbody>
       <tr v-for="order in orders" :key="order.id">
         <th scope="row" data-label="Order ID">{{ formatOrderId(order.id) }}</th>
-        <td data-label="Product name">{{ order.productName }}</td>
+        <td data-label="Product name">
+          <span>
+            {{ order.productName }}
+            <span v-if="order.customerName" class="customer">
+              {{ order.customerName }}
+              <template v-if="order.customerImportance !== 'Standard'">
+                ({{ order.customerImportance.toLowerCase() }} customer)
+              </template>
+            </span>
+            <span v-if="order.blocksOtherOrders && !isClosed(order)" class="customer">
+              Blocks other orders
+            </span>
+          </span>
+        </td>
         <td data-label="Quantity" class="numeric">{{ formatQuantity(order.quantity) }}</td>
         <td data-label="Status">
           <span class="status" :class="toClass(order.status)">{{ order.status }}</span>
@@ -71,29 +83,42 @@ function ariaSort(column) {
         <td data-label="Due date">
           <span>
             {{ formatDate(order.dueDate) }}
-            <strong v-if="isOverdue(order)" class="overdue">Overdue</strong>
+            <strong
+              v-if="order.daysOverdue"
+              class="overdue"
+              :class="{ serious: order.daysOverdue >= 7 }"
+            >
+              {{ formatDays(order.daysOverdue) }} late
+            </strong>
           </span>
         </td>
         <td data-label="Priority">
-          <span v-if="order.status === 'Completed'" class="muted">None</span>
+          <span v-if="isClosed(order)" class="muted">None</span>
           <span v-else class="priority" :class="toClass(order.priority.level)">
-            {{ order.priority.level }} <span class="muted">{{ order.priority.score }}</span>
+            {{ order.priority.level }}
+            <span class="muted">{{ order.priority.isManual ? 'manual' : order.priority.score }}</span>
           </span>
         </td>
-        <td data-label="Update status">
+        <td data-label="Update">
           <span class="actions">
             <button
-              v-for="action in ACTIONS[order.status]"
-              :key="action.status"
+              v-if="NEXT_STEP[order.status]"
               type="button"
               class="button small"
-              :aria-label="`${action.label}: ${formatOrderId(order.id)}, ${order.productName}`"
+              :aria-label="`${NEXT_STEP[order.status].label}: ${describe(order)}`"
               :disabled="updatingIds.has(order.id)"
-              @click="$emit('change-status', order, action.status)"
+              @click="$emit('change-status', order, NEXT_STEP[order.status].status)"
             >
-              {{ action.label }}
+              {{ NEXT_STEP[order.status].label }}
             </button>
-            <span v-if="order.status === 'Completed'" class="muted">Done</span>
+            <button
+              type="button"
+              class="button small quiet"
+              :aria-label="`Details: ${describe(order)}`"
+              @click="$emit('open', order)"
+            >
+              Details
+            </button>
           </span>
         </td>
       </tr>

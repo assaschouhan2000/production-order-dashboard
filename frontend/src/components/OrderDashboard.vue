@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { formatOrderId } from '../format';
 import { useAuthStore } from '../stores/auth';
 import { useOrdersStore } from '../stores/orders';
+import OrderDetails from './OrderDetails.vue';
 import OrderForm from './OrderForm.vue';
 import OrderTable from './OrderTable.vue';
 
@@ -12,6 +13,7 @@ const auth = useAuthStore();
 const store = useOrdersStore();
 const announcement = ref('');
 const updateError = ref('');
+const openOrder = ref(null);
 
 onMounted(() => store.load(1));
 
@@ -32,25 +34,40 @@ function sortBy(field) {
   store.load(1);
 }
 
-function statusMessage(order, status) {
-  const message = `${formatOrderId(order.id)} is now ${status}.`;
-  const { sort, direction, status: statusFilter } = store.filters;
-  // Completed orders have no priority, so in the default view they jump to the last page.
-  const movesToEnd = sort === 'priority' && direction === 'desc' && !statusFilter;
-  return status === 'Completed' && movesToEnd
-    ? `${message} Completed orders are at the end of the list.`
+function statusMessage({ id, status, allowed }) {
+  const message = `${formatOrderId(id)} is now ${status}.`;
+  const { sort, direction, status: statusFilter, overdue } = store.filters;
+  // Closed orders have no priority, so in the default view they jump to the last page.
+  const movesToEnd = sort === 'priority' && direction === 'desc' && !statusFilter && !overdue;
+  return !allowed.priority && movesToEnd
+    ? `${message} ${status} orders are at the end of the list.`
     : message;
 }
 
 async function changeStatus(order, status) {
   updateError.value = '';
   try {
-    await store.changeStatus(order.id, status);
-    announcement.value = statusMessage(order, status);
+    announcement.value = statusMessage(await store.change(order, { status }));
   } catch (error) {
     updateError.value = error.message;
   }
 }
+
+function showChange(updated, isNewStatus) {
+  openOrder.value = updated;
+  announcement.value = isNewStatus
+    ? statusMessage(updated)
+    : `${formatOrderId(updated.id)} updated.`;
+}
+
+// If someone else changes the open order, show the reloaded version.
+watch(
+  () => store.orders,
+  (orders) => {
+    const latest = orders.find((order) => order.id === openOrder.value?.id);
+    if (latest) openOrder.value = latest;
+  },
+);
 </script>
 
 <template>
@@ -69,7 +86,7 @@ async function changeStatus(order, status) {
         </h2>
         <div class="filters">
           <div class="field">
-            <label for="search">Search product</label>
+            <label for="search">Search product or customer</label>
             <input id="search" v-model="store.filters.search" type="search" autocomplete="off" />
           </div>
           <div class="field">
@@ -78,9 +95,15 @@ async function changeStatus(order, status) {
               <option value="">All</option>
               <option>Pending</option>
               <option>In Progress</option>
+              <option>On Hold</option>
               <option>Completed</option>
+              <option>Cancelled</option>
             </select>
           </div>
+          <label class="checkbox">
+            <input v-model="store.filters.overdue" type="checkbox" @change="store.load(1)" />
+            Overdue only
+          </label>
         </div>
       </div>
 
@@ -99,12 +122,13 @@ async function changeStatus(order, status) {
         :updating-ids="store.updatingIds"
         @sort="sortBy"
         @change-status="changeStatus"
+        @open="openOrder = $event"
       />
       <p v-else class="empty">
         {{
           store.isLoading
             ? 'Loading orders…'
-            : store.filters.search || store.filters.status
+            : store.filters.search || store.filters.status || store.filters.overdue
               ? 'No orders match these filters.'
               : 'No orders yet. Create the first one above.'
         }}
@@ -131,4 +155,11 @@ async function changeStatus(order, status) {
       </nav>
     </section>
   </main>
+
+  <OrderDetails
+    v-if="openOrder"
+    :order="openOrder"
+    @changed="showChange"
+    @close="openOrder = null"
+  />
 </template>
