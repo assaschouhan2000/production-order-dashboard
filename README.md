@@ -183,7 +183,7 @@ I kept to a prototype that fits the time suggested in the brief. Next, I would a
 
 ## AI Usage Log
 
-I used **Claude** (Anthropic) to write the code, tests and this README. I used **ChatGPT** (OpenAI) for technical discussion, to review the approach, and to organise my design answers and improve their English. Entries 4 and 5 have the design decisions I gave to Claude. The sections below follow the order in which things happened, so the first ones describe parts that later changed.
+I used **Claude** (Anthropic) to write the code, tests and this README. I used **ChatGPT** (OpenAI) for technical discussion, to review the approach, and to organise my design answers and improve their English. Entries 5 and 6 have the design decisions I gave to Claude. The sections below follow the order in which things happened, so the first ones describe parts that later changed.
 
 ### 1. First version of the project
 
@@ -225,7 +225,7 @@ const QUANTITY_WEIGHT = 0.4;
 
 **How I used or changed it**
 
-I changed the weights from 60/40 to 70/30, because a late order costs the factory more. (Entry 4 later replaced this rule.) Claude then ran the tests again, which all passed, and updated the "Priority score" section of this README to match.
+I changed the weights from 60/40 to 70/30, because a late order costs the factory more. (Entries 5 and 6 later replaced this rule.) Claude then ran the tests again, which all passed, and updated the "Priority score" section of this README to match.
 
 ### 3. Completed orders seemed to disappear
 
@@ -245,7 +245,23 @@ Claude checked the database and found that my orders were saved. They had moved 
 
 I found this while testing the app myself: I created two orders, started them and completed them, and then couldn't see them in the list. I accepted the new message. Claude added it to `OrderDashboard.vue` with two tests.
 
-### 4. My design decisions
+### 4. Discussing the design with ChatGPT
+
+This is my summary of the conversation, not the exact prompts and replies.
+
+**What I asked about**
+
+- **Priority:** I explained that it shouldn't depend only on the due date and quantity. I wanted to consider customer importance, how long an order has been overdue, and whether it blocks another order or production stage.
+- **Statuses:** A completed order should be reopenable after a mistake, but only with proper authorization and an activity record. I suggested On Hold and Cancelled statuses instead of deleting orders.
+- **Overdue orders:** I wanted a separate view where managers could see the delay, current status, remaining quantity and reason for the delay, and take action.
+- **Quantity corrections:** Pending and On Hold orders could be edited. Changes after production starts should need additional authorization, and completed or cancelled orders shouldn't be edited directly.
+- **Scalability:** For 100,000 orders and 50 users, I would first improve MySQL queries, indexes, pagination and concurrency handling before adding more complex infrastructure.
+
+**How I used it**
+
+I used ChatGPT to discuss these ideas, challenge my assumptions, identify edge cases and understand the technical trade-offs. The result is the set of answers in entry 5.
+
+### 5. My design decisions
 
 After using the first version, I decided how the system should really work. Claude asked me five questions: what makes an order urgent, whether a completed order can be reopened, what a manager needs for late orders, how to correct a wrong quantity, and what I would change first for 100,000 orders. I wrote my answers as the prompt below. The ideas and decisions are based on my own understanding as a developer. I used ChatGPT to help organise my thoughts and improve the English.
 
@@ -317,7 +333,7 @@ It left out roles, material availability, responsible people, expected dates and
 
 These decisions replaced the rules in Claude's first version: the priority no longer depends only on due date and quantity, and a completed order is no longer final.
 
-### 5. My priority points
+### 6. My priority points
 
 Claude had proposed these points: due date 35, customer 25, delay 15, blocking 15 and quantity 10. It asked whether I agreed.
 
