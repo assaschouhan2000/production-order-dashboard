@@ -32,11 +32,21 @@ function sortBy(field) {
   store.load(1);
 }
 
+function statusMessage(order, status) {
+  const message = `${formatOrderId(order.id)} is now ${status}.`;
+  const { sort, direction, status: statusFilter } = store.filters;
+  // Completed orders have no priority, so in the default view they jump to the last page.
+  const movesToEnd = sort === 'priority' && direction === 'desc' && !statusFilter;
+  return status === 'Completed' && movesToEnd
+    ? `${message} Completed orders are at the end of the list.`
+    : message;
+}
+
 async function changeStatus(order, status) {
   updateError.value = '';
   try {
     await store.changeStatus(order.id, status);
-    announcement.value = `${formatOrderId(order.id)} is now ${status}.`;
+    announcement.value = statusMessage(order, status);
   } catch (error) {
     updateError.value = error.message;
   }

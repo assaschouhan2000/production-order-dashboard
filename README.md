@@ -101,7 +101,7 @@ I put most tests where a mistake would cost the most: the rules and the API.
 
 - **Unit tests** cover the priority score and the status rules, with no database or server.
 - **API tests** send real HTTP requests to the app with a fresh in-memory SQLite database each time. They cover validation, sign-in, paging, filters, status changes and error codes.
-- **Frontend tests** cover the order table, a slow old search arriving after a newer one, and signing out when a session ends.
+- **Frontend tests** cover the order table, the message after a status change, a slow old search arriving after a newer one, and signing out when a session ends.
 
 "Today" is passed into the code, so the tests don't depend on the day they run. Next, I would add browser tests (Playwright) for the main path: sign in, create an order, complete it.
 
@@ -186,3 +186,21 @@ const QUANTITY_WEIGHT = 0.4;
 **How I used or changed it**
 
 I changed the weights from 60/40 to 70/30, because a late order costs the factory more. Claude then ran the tests again, which all passed, and updated the "Priority score" section of this README to match.
+
+### 3. Completed orders seemed to disappear
+
+**Exact prompts**
+
+> now that has been removed form the lit
+
+> yes
+
+**Relevant output**
+
+Claude checked the database and found that my orders were saved. They had moved to page 2, because a completed order has no priority and the list shows the highest priority first. It suggested this clearer message, and I replied "yes":
+
+> PO-00014 is now Completed. Completed orders are at the end of the list.
+
+**How I used or changed it**
+
+I found this while testing the app myself: I created two orders, started them and completed them, and then couldn't see them in the list. I accepted the new message. Claude added it to `OrderDashboard.vue` with two tests.
